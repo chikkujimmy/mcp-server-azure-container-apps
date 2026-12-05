@@ -871,7 +871,10 @@ def register(mcp) -> None:
     raw = config._get("SQL_TARGETS")
     if not raw:
         return
-    targets = parse_targets(raw)   # raises ValueError -> the server refuses to start with a clear message
+    try:
+        targets = parse_targets(raw)
+    except ValueError as e:      # -> the HTTP server starts in setup mode and names SQL_TARGETS
+        raise config.ConfigError(str(e), names=["SQL_TARGETS"]) from None
     if not targets:
         return
     for fn in TOOLS:

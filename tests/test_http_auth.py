@@ -1,11 +1,8 @@
 """The real HTTP server (subprocess): AUTH_MODE=apikey, /healthz, and refusing unsafe configurations."""
 import asyncio
-import subprocess
-import sys
-
 import httpx
 import pytest
-from conftest import SERVER, free_port, start_server
+from conftest import free_port, start_server
 
 KEY = "k" * 20 + "-test-key-0123456789"
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -54,25 +51,6 @@ def test_valid_token_initialize_and_list_tools(apikey_server):
             return {x.name for x in await c.list_tools()}
     names = asyncio.run(go())
     assert "resource_graph_query" in names and "vm_power_action" not in names
-
-
-def _run(env_extra):
-    env = {"MCP_TRANSPORT": "http", "MCP_HOST": "0.0.0.0", "MCP_PORT": str(free_port()), "PATH": "/usr/bin:/bin"}
-    env.update(env_extra)
-    return subprocess.run([sys.executable, str(SERVER / "app.py")], env=env, cwd=str(SERVER),
-                          capture_output=True, text=True, timeout=60)
-
-
-@pytest.mark.parametrize("extra, needle", [
-    ({}, "Set AUTH_MODE"),
-    ({"AUTH_MODE": "none"}, "only allowed when MCP_HOST=127.0.0.1"),
-    ({"AUTH_MODE": "apikey", "MCP_API_KEY": "short"}, "at least 32"),
-    ({"AUTH_MODE": "entra"}, "ENTRA_TENANT_ID"),
-    ({"AUTH_MODE": "apikey", "MCP_API_KEY": KEY, "AZURE_SUBSCRIPTION_IDS": "my-sub"}, "GUIDs"),
-])
-def test_unsafe_config_refused(extra, needle):
-    p = _run(extra)
-    assert p.returncode == 2 and needle in (p.stdout + p.stderr)
 
 
 def test_oauth_state_store_builds_without_network(env, monkeypatch):

@@ -32,12 +32,15 @@ Avoid **Contributor** / **Owner** for the identity; if you must, scope it to one
 ## Assigning roles
 
 Portal: scope (subscription / resource group / resource) → **Access control (IAM) → Add role assignment** → role →
-*Managed identity* → pick the identity → **Review + assign**.
+*Managed identity* → pick the identity (system-assigned: *Container App* → `azmcp-mcp`) → **Review + assign**. Or from the Container App: **Identity → System assigned → Azure role assignments**.
 
 Cloud Shell:
 
 ```bash
-PRINCIPAL_ID=$(az identity show -g rg-azure-mcp -n azmcp-mcp-identity --query principalId -o tsv)
+# system-assigned identity (portal guide):
+PRINCIPAL_ID=$(az containerapp show -g rg-azure-mcp -n azmcp-mcp --query identity.principalId -o tsv)
+# user-assigned identity (Deploy button / Cloud Shell script) instead:
+# PRINCIPAL_ID=$(az identity show -g rg-azure-mcp -n azmcp-mcp-identity --query principalId -o tsv)
 
 # Reader on the current subscription
 az role assignment create --assignee-object-id "$PRINCIPAL_ID" --assignee-principal-type ServicePrincipal \

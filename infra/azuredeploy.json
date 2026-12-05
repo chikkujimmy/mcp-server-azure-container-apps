@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "7124680790754196230"
+      "templateHash": "9915275697293101249"
     }
   },
   "parameters": {
@@ -80,9 +80,9 @@
     },
     "jwtSigningKey": {
       "type": "securestring",
-      "defaultValue": "[format('{0}{1}', newGuid(), newGuid())]",
+      "defaultValue": "",
       "metadata": {
-        "description": "Key that signs the tokens the server issues to MCP clients (AUTH_MODE=entra). Keep the same value across redeployments or users must reconnect."
+        "description": "Optional (AUTH_MODE=entra): key that signs the tokens the server issues to MCP clients, 32+ characters. Empty = derived from the Entra client secret (rotating that secret then signs users out)."
       }
     },
     "allowedUsers": {
@@ -244,7 +244,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "4305241404117791378"
+              "templateHash": "11334798701136827355"
             }
           },
           "parameters": {
@@ -307,7 +307,14 @@
             "storageName": "[toLower(take(format('{0}st{1}', replace(parameters('namePrefix'), '-', ''), variables('suffix')), 24))]",
             "tableContributorRoleId": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3",
             "hasSqlPassword": "[not(empty(parameters('sqlPassword')))]",
-            "secrets": "[concat(if(variables('isEntra'), createArray(), createArray(createObject('name', 'mcp-api-key', 'value', parameters('apiKey')))), if(variables('isEntra'), createArray(createObject('name', 'entra-client-secret', 'value', parameters('entraClientSecret')), createObject('name', 'jwt-signing-key', 'value', parameters('jwtSigningKey'))), createArray()), if(variables('hasSqlPassword'), createArray(createObject('name', 'sql-password', 'value', parameters('sqlPassword'))), createArray()))]",
+            "hasJwtKey": "[not(empty(parameters('jwtSigningKey')))]",
+            "secrets": "[concat(if(variables('isEntra'), createArray(), createArray(createObject('name', 'mcp-api-key', 'value', parameters('apiKey')))), if(variables('isEntra'), createArray(createObject('name', 'entra-client-secret', 'value', parameters('entraClientSecret'))), createArray()), if(and(variables('isEntra'), variables('hasJwtKey')), createArray(createObject('name', 'jwt-signing-key', 'value', parameters('jwtSigningKey'))), createArray()), if(variables('hasSqlPassword'), createArray(createObject('name', 'sql-password', 'value', parameters('sqlPassword'))), createArray()))]",
+            "jwtEnv": [
+              {
+                "name": "JWT_SIGNING_KEY",
+                "secretRef": "jwt-signing-key"
+              }
+            ],
             "sqlEnv": "[if(variables('hasSqlPassword'), createArray(createObject('name', 'SQL_PASSWORD', 'secretRef', 'sql-password')), createArray())]",
             "apikeyEnv": [
               {
@@ -327,10 +334,6 @@
               {
                 "name": "ENTRA_CLIENT_SECRET",
                 "secretRef": "entra-client-secret"
-              },
-              {
-                "name": "JWT_SIGNING_KEY",
-                "secretRef": "jwt-signing-key"
               },
               {
                 "name": "ALLOWED_USERS",
@@ -451,7 +454,7 @@
                         "cpu": "[json('0.25')]",
                         "memory": "0.5Gi"
                       },
-                      "env": "[concat(createArray(createObject('name', 'AUTH_MODE', 'value', parameters('authMode')), createObject('name', 'AZURE_CLIENT_ID', 'value', reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), '2023-01-31').clientId), createObject('name', 'AZURE_SUBSCRIPTION_IDS', 'value', parameters('subscriptionIds')), createObject('name', 'ALLOW_WRITE_ACTIONS', 'value', string(parameters('allowWriteActions'))), createObject('name', 'LOG_ANALYTICS_WORKSPACE_ID', 'value', parameters('logAnalyticsWorkspaceId')), createObject('name', 'SQL_TARGETS', 'value', parameters('sqlTargets'))), if(variables('isEntra'), variables('entraEnv'), variables('apikeyEnv')), variables('sqlEnv'))]",
+                      "env": "[concat(createArray(createObject('name', 'AUTH_MODE', 'value', parameters('authMode')), createObject('name', 'AZURE_CLIENT_ID', 'value', reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), '2023-01-31').clientId), createObject('name', 'AZURE_SUBSCRIPTION_IDS', 'value', parameters('subscriptionIds')), createObject('name', 'ALLOW_WRITE_ACTIONS', 'value', string(parameters('allowWriteActions'))), createObject('name', 'LOG_ANALYTICS_WORKSPACE_ID', 'value', parameters('logAnalyticsWorkspaceId')), createObject('name', 'SQL_TARGETS', 'value', parameters('sqlTargets'))), if(variables('isEntra'), variables('entraEnv'), variables('apikeyEnv')), if(and(variables('isEntra'), variables('hasJwtKey')), variables('jwtEnv'), createArray()), variables('sqlEnv'))]",
                       "probes": [
                         {
                           "type": "Liveness",

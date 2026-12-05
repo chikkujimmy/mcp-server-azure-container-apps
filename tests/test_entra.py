@@ -13,7 +13,7 @@ def entra_server():
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     proc = start_server({"AUTH_MODE": "entra", "ENTRA_TENANT_ID": TENANT, "ENTRA_CLIENT_ID": CLIENT,
-                         "ENTRA_CLIENT_SECRET": "fake-secret-value", "JWT_SIGNING_KEY": "j" * 48,
+                         "ENTRA_CLIENT_SECRET": "fake-secret-value",  # JWT_SIGNING_KEY left out: derived
                          "PUBLIC_BASE_URL": base, "FASTMCP_HOME": "/tmp/fastmcp-test-home"}, port)
     assert proc.poll() is None, proc.stdout.read()
     yield base
@@ -62,3 +62,19 @@ def test_claude_can_register_but_unknown_redirects_cannot(entra_server):
 
 def test_healthz_open_in_entra_mode(entra_server):
     assert httpx.get(entra_server + "/healthz").status_code == 200
+
+
+def test_signing_key_derivation(env):
+    import config
+    env(AUTH_MODE="entra", ENTRA_CLIENT_SECRET="secret-one")
+    a = config.load()
+    assert a.jwt_signing_key_derived and len(a.jwt_signing_key) == 64 and "secret-one" not in a.jwt_signing_key
+    assert config.load().jwt_signing_key == a.jwt_signing_key                 # stable across restarts
+    assert a.jwt_signing_key == config.derive_signing_key("secret-one")
+    env(ENTRA_CLIENT_SECRET="secret-two")
+    assert config.load().jwt_signing_key != a.jwt_signing_key                 # rotating the secret changes it
+    env(JWT_SIGNING_KEY="x" * 40)
+    b = config.load()
+    assert b.jwt_signing_key == "x" * 40 and not b.jwt_signing_key_derived   # explicit value wins
+    env(JWT_SIGNING_KEY="short", MCP_TRANSPORT="http")
+    assert [n for n, _ in config.load().problems()] == ["ENTRA_TENANT_ID", "ENTRA_CLIENT_ID", "PUBLIC_BASE_URL", "JWT_SIGNING_KEY"]

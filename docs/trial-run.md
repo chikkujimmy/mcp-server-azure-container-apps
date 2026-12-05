@@ -6,8 +6,9 @@ About 30 minutes. Everything is deleted again in the last step.
 
 Prerequisites
 - The MCP server is already deployed on Azure Container Apps with Entra sign-in and connected to Claude (see the [README](../README.md#quick-deploy)).
-- Names used below match the defaults of the Deploy button / Cloud Shell script: resource group `rg-azure-mcp`,
-  Container App `azmcp-mcp`, managed identity `azmcp-mcp-identity`. Substitute yours (look at the resource group in the portal).
+- Names used below match the [portal guide](deploy-portal.md): resource group `rg-azure-mcp`, Container App `azmcp-mcp` with a
+  **system-assigned** identity - so the database user is also called `azmcp-mcp`. If you deployed with the Deploy button or the
+  Cloud Shell script (user-assigned identity), use the identity's name instead (`azmcp-mcp-identity`). Substitute your names.
 - You can sign in to Azure with the account that will become the SQL server's Microsoft Entra admin.
 - Commands: **Bash** blocks are for [Azure Cloud Shell](https://shell.azure.com) (nothing to install). **PowerShell** blocks are for your laptop with the
   [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) installed (`az login` first). The portal works for everything too.
@@ -103,15 +104,15 @@ az sql server firewall-rule create -g $RG -s $SERVER -n my-ip --start-ip-address
 
 1. Portal: your database → **Query editor (preview)** → sign in with **Microsoft Entra authentication** (your admin account).
    If it says your IP is blocked, use the link it offers to add the IP (or run the firewall command above). The first connection can take up to a minute while the serverless database wakes up.
-2. Run (replace the name if your identity is called something else):
+2. Run (the name is the Container App's name for a system-assigned identity; for a user-assigned identity use its name, e.g. `azmcp-mcp-identity`):
 
 ```sql
-CREATE USER [azmcp-mcp-identity] FROM EXTERNAL PROVIDER;
-ALTER ROLE db_datareader ADD MEMBER [azmcp-mcp-identity];
-GRANT VIEW DATABASE STATE TO [azmcp-mcp-identity];
+CREATE USER [azmcp-mcp] FROM EXTERNAL PROVIDER;
+ALTER ROLE db_datareader ADD MEMBER [azmcp-mcp];
+GRANT VIEW DATABASE STATE TO [azmcp-mcp];
 ```
 
-3. Check: `SELECT name, type_desc FROM sys.database_principals WHERE name = 'azmcp-mcp-identity';` returns one row (`EXTERNAL_USER`).
+3. Check: `SELECT name, type_desc FROM sys.database_principals WHERE name = 'azmcp-mcp';` returns one row (`EXTERNAL_USER`).
 
 No SQL password exists anywhere in this setup: the Container App gets short-lived Entra tokens through its managed identity.
 
@@ -127,7 +128,7 @@ Container App → **Application → Revisions and replicas → Create new revisi
 |---|---|---|
 | `SQL_TARGETS` | Manual entry | `trial=<server>.database.windows.net/AdventureWorksLT` |
 
-(Also confirm `AZURE_CLIENT_ID` is set to the managed identity's client ID - the earlier setup did this.) **Save → Create**.
+(System-assigned identity: no `AZURE_CLIENT_ID` needed. User-assigned: `AZURE_CLIENT_ID` must be its client ID - the Deploy button / script set it.) **Save → Create**.
 The log stream should now show `SQL tools enabled for targets: trial`.
 
 ### Bash (Cloud Shell)
@@ -195,7 +196,7 @@ Every `sql_run_query` is also logged: Container App → **Monitoring → Log str
 | What you see | What to check |
 |---|---|
 | No `sql_` tools in Claude | `SQL_TARGETS` set on the **latest revision**? log stream line `SQL tools enabled`? reconnect the connector (step 4) |
-| "Login failed for the managed identity" | the `CREATE USER` ran in **AdventureWorksLT** (not `master`)? `AZURE_CLIENT_ID` set? identity attached under *Identity → User assigned*? |
+| "Login failed for the managed identity" | the `CREATE USER` ran in **AdventureWorksLT** (not `master`)? identity on (*Identity → System assigned*; or for user-assigned: attached and `AZURE_CLIENT_ID` set)? |
 | "The SQL server firewall blocked the connection" | server → **Networking** → *Allow Azure services and resources to access this server* on |
 | "...resuming from auto-pause" | wait a minute and ask again |
 | `sql_top_queries` says no executions | run the sample queries from step 5.4 and wait a few minutes |

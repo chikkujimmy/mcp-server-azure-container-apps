@@ -30,7 +30,7 @@ The Cloud Shell script creates all of this for you (`bash deploy/cloudshell-depl
 ## 4. Client secret
 
 **Certificates & secrets → Client secrets → New client secret** → description `mcp-server`, expiry of your choice → **Add**.
-Copy the **Value** now (it is shown once) into the Container App secret `entra-client-secret`. Put a reminder in your calendar before it expires.
+Copy the **Value** now (it is shown once) into the Container App secret `entra-client-secret`. Put a reminder in your calendar before it expires. Rotating it signs users out unless `JWT_SIGNING_KEY` is set.
 
 ## 5. Decide who may sign in
 
@@ -48,7 +48,7 @@ Anyone in your tenant who can sign in gets the **managed identity's** Azure perm
 | `ENTRA_TENANT_ID` | Directory (tenant) ID |
 | `ENTRA_CLIENT_ID` | Application (client) ID |
 | `ENTRA_CLIENT_SECRET` | secret reference to `entra-client-secret` |
-| `JWT_SIGNING_KEY` | secret reference; random, 32+ characters, keep it stable (it signs the tokens the server issues to clients) |
+| `JWT_SIGNING_KEY` | **optional** secret reference, 32+ random characters. It signs the tokens the server issues to MCP clients. If unset, a key is derived from `ENTRA_CLIENT_SECRET` - so rotating the client secret signs everyone out (they reconnect once). Set it to keep sessions across secret rotations. |
 | `ALLOWED_USERS` | optional allow-list (see above) |
 | `OAUTH_STATE_STORAGE_ACCOUNT` | optional storage account name; keeps sign-ins across restarts (identity needs **Storage Table Data Contributor**) |
 | `ENTRA_SCOPE` | only if you named the scope something other than `mcp.access` |
@@ -62,7 +62,7 @@ Anyone in your tenant who can sign in gets the **managed identity's** Azure perm
    Claude (`https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`), VS Code, and `localhost`.
    Add others with `OAUTH_ALLOWED_REDIRECT_URIS` (comma-separated, `*` wildcards allowed).
 3. Browser opens Microsoft sign-in (+ consent the first time) → back to `/auth/callback` → back to the client.
-4. The client gets a token issued by the server (signed with `JWT_SIGNING_KEY`) and uses it on every `/mcp` call.
+4. The client gets a token issued by the server (signed with `JWT_SIGNING_KEY`, or a key derived from the client secret) and uses it on every `/mcp` call.
 
 ## Personal Microsoft accounts
 

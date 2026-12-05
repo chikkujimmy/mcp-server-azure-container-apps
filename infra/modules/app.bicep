@@ -86,12 +86,11 @@ resource tableRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (is
 }
 
 var hasSqlPassword = !empty(sqlPassword)
+var hasJwtKey = !empty(jwtSigningKey)
 var secrets = concat(
   isEntra ? [] : [ { name: 'mcp-api-key', value: apiKey } ],
-  isEntra ? [
-    { name: 'entra-client-secret', value: entraClientSecret }
-    { name: 'jwt-signing-key', value: jwtSigningKey }
-  ] : [],
+  isEntra ? [ { name: 'entra-client-secret', value: entraClientSecret } ] : [],
+  isEntra && hasJwtKey ? [ { name: 'jwt-signing-key', value: jwtSigningKey } ] : [],
   hasSqlPassword ? [ { name: 'sql-password', value: sqlPassword } ] : []
 )
 
@@ -103,13 +102,13 @@ var baseEnv = [
   { name: 'LOG_ANALYTICS_WORKSPACE_ID', value: logAnalyticsWorkspaceId }
   { name: 'SQL_TARGETS', value: sqlTargets }
 ]
+var jwtEnv = [ { name: 'JWT_SIGNING_KEY', secretRef: 'jwt-signing-key' } ]
 var sqlEnv = hasSqlPassword ? [ { name: 'SQL_PASSWORD', secretRef: 'sql-password' } ] : []
 var apikeyEnv = [ { name: 'MCP_API_KEY', secretRef: 'mcp-api-key' } ]
 var entraEnv = [
   { name: 'ENTRA_TENANT_ID', value: entraTenantId }
   { name: 'ENTRA_CLIENT_ID', value: entraClientId }
   { name: 'ENTRA_CLIENT_SECRET', secretRef: 'entra-client-secret' }
-  { name: 'JWT_SIGNING_KEY', secretRef: 'jwt-signing-key' }
   { name: 'ALLOWED_USERS', value: allowedUsers }
   { name: 'OAUTH_STATE_STORAGE_ACCOUNT', value: storageName }
 ]
@@ -144,7 +143,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             cpu: json('0.25')
             memory: '0.5Gi'
           }
-          env: concat(baseEnv, isEntra ? entraEnv : apikeyEnv, sqlEnv)
+          env: concat(baseEnv, isEntra ? entraEnv : apikeyEnv, isEntra && hasJwtKey ? jwtEnv : [], sqlEnv)
           probes: [
             {
               type: 'Liveness'

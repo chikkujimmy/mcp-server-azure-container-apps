@@ -99,23 +99,27 @@ Sign in to the database **as the Microsoft Entra admin of the server** (portal: 
 or Azure Data Studio / SSMS / VS Code with Entra sign-in) and run, in **each target database**:
 
 ```sql
--- Name = the NAME of the user-assigned managed identity (the Bicep/Cloud Shell deployments call it <prefix>-mcp-identity).
--- If the Container App uses a system-assigned identity instead, use the Container App's name.
-CREATE USER [azmcp-mcp-identity] FROM EXTERNAL PROVIDER;
-ALTER ROLE db_datareader ADD MEMBER [azmcp-mcp-identity];
-GRANT VIEW DATABASE STATE TO [azmcp-mcp-identity];
+-- Name = the Container App's NAME (system-assigned identity, as in docs/deploy-portal.md).
+-- User-assigned identity (Deploy button / Cloud Shell script): use the identity's name instead, e.g. [azmcp-mcp-identity].
+CREATE USER [azmcp-mcp] FROM EXTERNAL PROVIDER;
+ALTER ROLE db_datareader ADD MEMBER [azmcp-mcp];
+GRANT VIEW DATABASE STATE TO [azmcp-mcp];
 ```
 
 What each line is for: the user lets the identity connect; `db_datareader` lets `sql_run_query` read tables; `VIEW DATABASE STATE` is what the
 DMVs and Query Store views need (sessions, waits, indexes, top queries).
 
 **Tighter alternative:** `db_datareader` can read *every* table. If the database holds data you don't want an AI to see, skip it and
-`GRANT SELECT ON SCHEMA::[reporting] TO [azmcp-mcp-identity];` (or on specific views) instead - `VIEW DATABASE STATE` still gives the diagnostics.
+`GRANT SELECT ON SCHEMA::[reporting] TO [azmcp-mcp];` (or on specific views) instead - `VIEW DATABASE STATE` still gives the diagnostics.
 
 Check it worked: `sql_server_info` shows the `permissions` it found.
 
 Notes: `CREATE USER ... FROM EXTERNAL PROVIDER` only works when you are signed in with Entra (not SQL) authentication, and the identity must already exist
 (a brand-new one can take a minute to be found - just retry).
+
+Which name? A **system-assigned** identity (the portal guide) is named after the **Container App** (`azmcp-mcp`). A **user-assigned**
+identity (Deploy button / Cloud Shell script) has its own name (`<prefix>-mcp-identity`, e.g. `azmcp-mcp-identity`) - substitute it in
+every statement on this page.
 
 ## 3. Managed Instance
 
@@ -126,18 +130,18 @@ addresses; the `AzureCloud` service tag is the coarse alternative). Connections 
 
 ```sql
 -- once, in master, as the Entra admin: an instance-level login for the identity
-CREATE LOGIN [azmcp-mcp-identity] FROM EXTERNAL PROVIDER;
-GRANT VIEW SERVER STATE TO [azmcp-mcp-identity];            -- instance-wide DMVs: sessions, waits (SQL 2022 engine: VIEW SERVER PERFORMANCE STATE also works)
+CREATE LOGIN [azmcp-mcp] FROM EXTERNAL PROVIDER;
+GRANT VIEW SERVER STATE TO [azmcp-mcp];            -- instance-wide DMVs: sessions, waits (SQL 2022 engine: VIEW SERVER PERFORMANCE STATE also works)
 
 -- in every user database you want to inspect
-CREATE USER [azmcp-mcp-identity] FROM LOGIN [azmcp-mcp-identity];
-ALTER ROLE db_datareader ADD MEMBER [azmcp-mcp-identity];
-GRANT VIEW DATABASE STATE TO [azmcp-mcp-identity];
+CREATE USER [azmcp-mcp] FROM LOGIN [azmcp-mcp];
+ALTER ROLE db_datareader ADD MEMBER [azmcp-mcp];
+GRANT VIEW DATABASE STATE TO [azmcp-mcp];
 
 -- for sql_agent_job_failures
 USE msdb;
-CREATE USER [azmcp-mcp-identity] FROM LOGIN [azmcp-mcp-identity];
-ALTER ROLE SQLAgentReaderRole ADD MEMBER [azmcp-mcp-identity];
+CREATE USER [azmcp-mcp] FROM LOGIN [azmcp-mcp];
+ALTER ROLE SQLAgentReaderRole ADD MEMBER [azmcp-mcp];
 ```
 
 (Contained users - `CREATE USER ... FROM EXTERNAL PROVIDER` directly in a database - also work for the per-database part.)
@@ -197,7 +201,7 @@ Private connectivity (virtual network integration + private endpoints) keeps SQL
 
 | Symptom | Likely cause / fix |
 |---|---|
-| "Login failed for the managed identity" | the database user for the identity is missing in *that database* (section 2), or `AZURE_CLIENT_ID` isn't set / the identity isn't attached to the app |
+| "Login failed for the managed identity" | the database user for the identity is missing in *that database* (section 2), or the identity isn't turned on (system-assigned) / attached with `AZURE_CLIENT_ID` set (user-assigned) |
 | "The SQL server firewall blocked the connection" | enable *Allow Azure services* (SQL Database) or open the NSG (MI 3342 / VM 1433) |
 | "database ... is not available ... resuming from auto-pause" | serverless database waking up (up to a minute); the tool already retried - ask again |
 | "lacks a permission" | grant what the message names (`VIEW DATABASE STATE`, `VIEW SERVER STATE`, `SQLAgentReaderRole`); `sql_server_info` lists what is missing |

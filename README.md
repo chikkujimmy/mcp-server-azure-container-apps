@@ -128,8 +128,14 @@ Run `bash deploy/cloudshell-deploy.sh --help` for all options. Re-run it any tim
 
 ### Option 3 - Azure portal, click by click
 
-[docs/deploy-portal.md](docs/deploy-portal.md) walks through every screen: resource group, managed identity,
-Reader role, Container App with the GHCR image, secrets, and the switch to Entra ID.
+[docs/deploy-portal.md](docs/deploy-portal.md) walks through every screen: the Container App created with the GHCR image
+straight in the wizard (it starts in a safe **setup mode** until configured), a **system-assigned** managed identity with Reader,
+the Entra app registration, one secret and four environment variables.
+
+| Path | Identity | Who sets `AZURE_CLIENT_ID` |
+|---|---|---|
+| Deploy to Azure button / Cloud Shell script | user-assigned (`<prefix>-mcp-identity`) | the template, automatically |
+| Portal guide | system-assigned (named after the Container App) | nobody - leave it unset |
 
 ## Subscriptions and RBAC
 
@@ -145,8 +151,10 @@ Least-privilege table and `az role assignment` commands: [docs/rbac.md](docs/rba
 
 ## Authentication
 
-There is no unauthenticated mode for a public endpoint: the server refuses to start without `AUTH_MODE`
-(`none` is accepted only when listening on `127.0.0.1` for local development).
+There is no unauthenticated mode for a public endpoint (`none` is accepted only when listening on `127.0.0.1` for local
+development). Until authentication is configured correctly, the server runs in **setup mode**: it serves no MCP tools at all,
+`/` shows which settings are missing (names only), `/healthz` returns `{"status":"setup_required","missing":[...]}` so the
+container stays healthy, and every other path returns `503`.
 
 ### Microsoft Entra ID (`AUTH_MODE=entra`) - recommended
 
@@ -158,6 +166,9 @@ therefore need only the URL. You need a single-tenant **app registration** with:
 - **Expose an API**: Application ID URI `api://<client-id>`, scope `mcp.access`
 - manifest: `requestedAccessTokenVersion: 2`
 - a client secret
+
+The server then needs only `AUTH_MODE=entra`, `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` and `ENTRA_CLIENT_SECRET`. The key that signs its own
+tokens is derived from the client secret (rotating the secret signs users out) unless you set `JWT_SIGNING_KEY`.
 
 Step by step: [docs/entra-app.md](docs/entra-app.md) (the Cloud Shell script does it for you).
 Azure calls still run as the **managed identity**, so restrict who can sign in: `ALLOWED_USERS` and/or
@@ -240,13 +251,13 @@ Off by default. Turn them on with `ALLOW_WRITE_ACTIONS=true` (template parameter
 | `AUTH_MODE` | *(required)* | `entra` or `apikey` (`none` only on 127.0.0.1) |
 | `MCP_API_KEY` | | API key, 32+ characters (apikey mode) |
 | `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | | Entra app registration (entra mode) |
-| `JWT_SIGNING_KEY` | | 32+ random characters; signs the server's own tokens (entra mode); keep stable |
+| `JWT_SIGNING_KEY` | derived from `ENTRA_CLIENT_SECRET` | optional, 32+ characters; signs the server's own tokens (entra mode). Unset = derived from the client secret, so rotating the secret signs users out |
 | `ENTRA_SCOPE` | `mcp.access` | scope name exposed by the app registration |
 | `ALLOWED_USERS` | *(anyone who can sign in)* | comma-separated emails / UPNs / object IDs |
 | `OAUTH_STATE_STORAGE_ACCOUNT` | | storage account for sign-in state (survives restarts) |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | Claude, VS Code, localhost | extra client redirect URIs (`*` wildcards) |
 | `PUBLIC_BASE_URL` | the Container App URL | set when using a custom domain |
-| `AZURE_CLIENT_ID` | | client ID of the user-assigned managed identity |
+| `AZURE_CLIENT_ID` | | client ID of a **user-assigned** managed identity (Deploy button / Cloud Shell); leave unset with a system-assigned identity (portal guide) |
 | `AZURE_SUBSCRIPTION_IDS` | *(all visible)* | comma-separated allow-list of subscriptions |
 | `ALLOW_WRITE_ACTIONS` | `false` | register the write tools |
 | `WRITE_ACTION_ALLOWLIST` | `start,stop,restart` | actions `resource_action` may POST |

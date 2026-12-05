@@ -37,9 +37,9 @@ param entraClientId string = ''
 @secure()
 param entraClientSecret string = ''
 
-@description('Key that signs the tokens the server issues to MCP clients (AUTH_MODE=entra). Keep the same value across redeployments or users must reconnect.')
+@description('Optional (AUTH_MODE=entra): key that signs the tokens the server issues to MCP clients, 32+ characters. Empty = derived from the Entra client secret (rotating that secret then signs users out).')
 @secure()
-param jwtSigningKey string = '${newGuid()}${newGuid()}'
+param jwtSigningKey string = ''
 
 @description('Comma-separated user names / emails / object IDs allowed to use the server (AUTH_MODE=entra). Empty = anyone your Entra app lets sign in.')
 param allowedUsers string = ''

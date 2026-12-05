@@ -16,6 +16,9 @@ param allowedUsers string
 param subscriptionIds string
 param allowWriteActions bool
 param logAnalyticsWorkspaceId string
+param sqlTargets string
+@secure()
+param sqlPassword string
 param minReplicas int
 param maxReplicas int
 
@@ -82,12 +85,14 @@ resource tableRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (is
   }
 }
 
+var hasSqlPassword = !empty(sqlPassword)
 var secrets = concat(
   isEntra ? [] : [ { name: 'mcp-api-key', value: apiKey } ],
   isEntra ? [
     { name: 'entra-client-secret', value: entraClientSecret }
     { name: 'jwt-signing-key', value: jwtSigningKey }
-  ] : []
+  ] : [],
+  hasSqlPassword ? [ { name: 'sql-password', value: sqlPassword } ] : []
 )
 
 var baseEnv = [
@@ -96,7 +101,9 @@ var baseEnv = [
   { name: 'AZURE_SUBSCRIPTION_IDS', value: subscriptionIds }
   { name: 'ALLOW_WRITE_ACTIONS', value: string(allowWriteActions) }
   { name: 'LOG_ANALYTICS_WORKSPACE_ID', value: logAnalyticsWorkspaceId }
+  { name: 'SQL_TARGETS', value: sqlTargets }
 ]
+var sqlEnv = hasSqlPassword ? [ { name: 'SQL_PASSWORD', secretRef: 'sql-password' } ] : []
 var apikeyEnv = [ { name: 'MCP_API_KEY', secretRef: 'mcp-api-key' } ]
 var entraEnv = [
   { name: 'ENTRA_TENANT_ID', value: entraTenantId }
@@ -137,7 +144,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             cpu: json('0.25')
             memory: '0.5Gi'
           }
-          env: concat(baseEnv, isEntra ? entraEnv : apikeyEnv)
+          env: concat(baseEnv, isEntra ? entraEnv : apikeyEnv, sqlEnv)
           probes: [
             {
               type: 'Liveness'

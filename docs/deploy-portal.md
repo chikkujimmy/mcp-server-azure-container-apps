@@ -91,6 +91,7 @@ Environment variables:
 | `AZURE_CLIENT_ID` | Manual entry | the identity's Client ID from step 1 |
 | `AZURE_SUBSCRIPTION_IDS` | Manual entry | optional: comma-separated subscription IDs to limit the server to |
 | `ALLOW_WRITE_ACTIONS` | Manual entry | `false` (see [write actions](../README.md#write-actions)) |
+| `SQL_TARGETS` | Manual entry | **optional** - enables the [Microsoft SQL tools](sql.md), e.g. `sales=myserver.database.windows.net/SalesDb` (leave out if you don't use them) |
 
 **Save**. On the **Scale** tab: Min replicas **0**, Max replicas **1** (add an HTTP scale rule, 20 concurrent requests, if asked) → **Create**.
 

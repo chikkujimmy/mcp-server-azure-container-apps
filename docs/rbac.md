@@ -26,6 +26,9 @@ boundary: the server can never do more than the identity's roles allow, whatever
 
 Avoid **Contributor** / **Owner** for the identity; if you must, scope it to one resource group.
 
+**SQL tools** (optional) do not use Azure RBAC for the data: the managed identity needs a *database user* with read-only SQL permissions
+(`db_datareader`, `VIEW DATABASE STATE`, ...). See [sql.md](sql.md).
+
 ## Assigning roles
 
 Portal: scope (subscription / resource group / resource) → **Access control (IAM) → Add role assignment** → role →

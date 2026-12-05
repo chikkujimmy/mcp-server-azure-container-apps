@@ -16,6 +16,8 @@
 #   --allowed-users <list>     ALLOWED_USERS for entra mode (default: your own Entra object ID)
 #   --allow-writes             register the write tools (still need confirm=true and an RBAC role)
 #   --workspace-id <guid>      Log Analytics workspace ID for the log_analytics_query tool
+#   --sql-targets <list|json> SQL_TARGETS for the optional SQL tools, e.g. "sales=myserver.database.windows.net/SalesDb"
+#                              (docs/sql.md). For SQL-auth targets export SQL_PASSWORD before running; it is stored as a secret.
 #   --min-replicas 0|1         default 0 (scale to zero)
 #   --image <ref>              default: ghcr.io/chikkujimmy/mcp-server-azure-container-apps:latest
 #
@@ -24,7 +26,7 @@
 set -euo pipefail
 
 AUTH=entra; LOCATION=eastus; RG=rg-azure-mcp; PREFIX=azmcp; SUB=""; READER_SCOPE=subscription
-SUB_IDS=""; ALLOWED_USERS=""; ALLOW_WRITES=false; WORKSPACE_ID=""; MIN_REPLICAS=0
+SUB_IDS=""; SQL_TARGETS=""; ALLOWED_USERS=""; ALLOW_WRITES=false; WORKSPACE_ID=""; MIN_REPLICAS=0
 IMAGE=ghcr.io/chikkujimmy/mcp-server-azure-container-apps:latest
 
 while [[ $# -gt 0 ]]; do
@@ -39,6 +41,7 @@ while [[ $# -gt 0 ]]; do
     --allowed-users) ALLOWED_USERS="$2"; shift 2;;
     --allow-writes) ALLOW_WRITES=true; shift;;
     --workspace-id) WORKSPACE_ID="$2"; shift 2;;
+    --sql-targets) SQL_TARGETS="$2"; shift 2;;
     --min-replicas) MIN_REPLICAS="$2"; shift 2;;
     --image) IMAGE="$2"; shift 2;;
     -h|--help) sed -n '2,25p' "$0"; exit 0;;
@@ -65,9 +68,12 @@ step "Deploying into subscription '$SUB_NAME', region $LOCATION, resource group 
 # ---- secrets file (reused on re-runs) ----
 SECRETS_DIR="$HOME/.azure-mcp"; SECRETS="$SECRETS_DIR/$PREFIX.secrets"
 mkdir -p "$SECRETS_DIR"; chmod 700 "$SECRETS_DIR"; touch "$SECRETS"; chmod 600 "$SECRETS"
+SQL_PASSWORD_IN="${SQL_PASSWORD:-}"
 # shellcheck disable=SC1090
 source "$SECRETS"
+[[ -z "$SQL_PASSWORD_IN" ]] || SQL_PASSWORD="$SQL_PASSWORD_IN"
 save() { grep -v "^$1=" "$SECRETS" > "$SECRETS.tmp" || true; printf '%s=%q\n' "$1" "$2" >> "$SECRETS.tmp"; mv "$SECRETS.tmp" "$SECRETS"; chmod 600 "$SECRETS"; }
+[[ -z "$SQL_PASSWORD_IN" ]] || save SQL_PASSWORD "$SQL_PASSWORD"
 [[ -n "${MCP_API_KEY:-}" ]] || { MCP_API_KEY=$(openssl rand -hex 32); save MCP_API_KEY "$MCP_API_KEY"; }
 [[ -n "${JWT_SIGNING_KEY:-}" ]] || { JWT_SIGNING_KEY=$(openssl rand -hex 32); save JWT_SIGNING_KEY "$JWT_SIGNING_KEY"; }
 
@@ -86,6 +92,7 @@ p = {
   "apiKey": e["MCP_API_KEY"], "jwtSigningKey": e["JWT_SIGNING_KEY"],
   "entraClientId": e.get("ENTRA_CLIENT_ID", ""), "entraClientSecret": e.get("ENTRA_CLIENT_SECRET", ""),
   "allowedUsers": e.get("ALLOWED_USERS_VALUE", ""),
+  "sqlTargets": e.get("SQL_TARGETS", ""), "sqlPassword": e.get("SQL_PASSWORD", ""),
 }
 if e.get("ENTRA_TENANT_ID"):
     p["entraTenantId"] = e["ENTRA_TENANT_ID"]
@@ -97,7 +104,7 @@ PY
     --query properties.outputs -o json > "$SECRETS_DIR/$PREFIX.outputs.json"
   rm -f "$params"
 }
-export MCP_API_KEY JWT_SIGNING_KEY RG LOCATION PREFIX IMAGE SUB_IDS ALLOW_WRITES WORKSPACE_ID MIN_REPLICAS ASSIGN_SUB_READER
+export SQL_TARGETS SQL_PASSWORD MCP_API_KEY JWT_SIGNING_KEY RG LOCATION PREFIX IMAGE SUB_IDS ALLOW_WRITES WORKSPACE_ID MIN_REPLICAS ASSIGN_SUB_READER
 output() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["value"])' "$SECRETS_DIR/$PREFIX.outputs.json" "$1"; }
 
 # ---- 1. infrastructure (API-key mode first: the public URL is needed for the Entra redirect URI) ----
@@ -155,6 +162,7 @@ cat <<TXT
 MCP server URL : $MCP_URL
 Auth mode      : $AUTH
 Write tools    : $ALLOW_WRITES
+SQL targets    : ${SQL_TARGETS:-none}
 Secrets file   : $SECRETS (chmod 600 - keep it, re-runs reuse it)
 
 Connect Claude : Settings > Connectors > Add custom connector > paste the URL above.

@@ -56,6 +56,13 @@ param allowWriteActions bool = false
 @description('Optional Log Analytics workspace ID (GUID) to enable the log_analytics_query tool.')
 param logAnalyticsWorkspaceId string = ''
 
+@description('Optional: SQL targets for the Microsoft SQL troubleshooting tools (docs/sql.md). Simple format: name=server.database.windows.net/Database;other=host:3342/db  -  or a JSON list. Empty = SQL tools off.')
+param sqlTargets string = ''
+
+@description('Optional: password for SQL-authentication targets (SQL Server on a VM). Stored as a Container Apps secret and exposed as SQL_PASSWORD. Not needed for Entra / managed identity targets.')
+@secure()
+param sqlPassword string = ''
+
 @description('0 = scale to zero when idle (cheapest, ~10-20 s cold start). 1 = always warm.')
 @minValue(0)
 @maxValue(1)
@@ -89,6 +96,8 @@ module app 'modules/app.bicep' = {
     subscriptionIds: subscriptionIds
     allowWriteActions: allowWriteActions
     logAnalyticsWorkspaceId: logAnalyticsWorkspaceId
+    sqlTargets: sqlTargets
+    sqlPassword: sqlPassword
     minReplicas: minReplicas
     maxReplicas: maxReplicas
   }

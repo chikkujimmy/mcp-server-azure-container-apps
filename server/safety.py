@@ -5,7 +5,8 @@ import datetime as dt
 import functools
 import json
 import logging
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from fastmcp.exceptions import ToolError
 
@@ -84,7 +85,7 @@ def require_write(confirm: bool) -> None:
 def audit(tool: str, target: str, params: dict, outcome: str) -> None:
     """One JSON line per write action: who, what, when, result. Goes to the container log (and Log Analytics)."""
     audit_log.warning(json.dumps({
-        "event": "write_action", "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "event": "write_action", "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         "caller": caller(), "tool": tool, "target": target, "params": params, "outcome": outcome,
     }, default=str))
 

@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "16932348404963207770"
+      "templateHash": "7124680790754196230"
     }
   },
   "parameters": {
@@ -120,6 +120,20 @@
         "description": "Optional Log Analytics workspace ID (GUID) to enable the log_analytics_query tool."
       }
     },
+    "sqlTargets": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional: SQL targets for the Microsoft SQL troubleshooting tools (docs/sql.md). Simple format: name=server.database.windows.net/Database;other=host:3342/db  -  or a JSON list. Empty = SQL tools off."
+      }
+    },
+    "sqlPassword": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional: password for SQL-authentication targets (SQL Server on a VM). Stored as a Container Apps secret and exposed as SQL_PASSWORD. Not needed for Entra / managed identity targets."
+      }
+    },
     "minReplicas": {
       "type": "int",
       "defaultValue": 0,
@@ -210,6 +224,12 @@
           "logAnalyticsWorkspaceId": {
             "value": "[parameters('logAnalyticsWorkspaceId')]"
           },
+          "sqlTargets": {
+            "value": "[parameters('sqlTargets')]"
+          },
+          "sqlPassword": {
+            "value": "[parameters('sqlPassword')]"
+          },
           "minReplicas": {
             "value": "[parameters('minReplicas')]"
           },
@@ -224,7 +244,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "9936441038666000790"
+              "templateHash": "4305241404117791378"
             }
           },
           "parameters": {
@@ -267,6 +287,12 @@
             "logAnalyticsWorkspaceId": {
               "type": "string"
             },
+            "sqlTargets": {
+              "type": "string"
+            },
+            "sqlPassword": {
+              "type": "securestring"
+            },
             "minReplicas": {
               "type": "int"
             },
@@ -280,7 +306,9 @@
             "isEntra": "[equals(parameters('authMode'), 'entra')]",
             "storageName": "[toLower(take(format('{0}st{1}', replace(parameters('namePrefix'), '-', ''), variables('suffix')), 24))]",
             "tableContributorRoleId": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3",
-            "secrets": "[concat(if(variables('isEntra'), createArray(), createArray(createObject('name', 'mcp-api-key', 'value', parameters('apiKey')))), if(variables('isEntra'), createArray(createObject('name', 'entra-client-secret', 'value', parameters('entraClientSecret')), createObject('name', 'jwt-signing-key', 'value', parameters('jwtSigningKey'))), createArray()))]",
+            "hasSqlPassword": "[not(empty(parameters('sqlPassword')))]",
+            "secrets": "[concat(if(variables('isEntra'), createArray(), createArray(createObject('name', 'mcp-api-key', 'value', parameters('apiKey')))), if(variables('isEntra'), createArray(createObject('name', 'entra-client-secret', 'value', parameters('entraClientSecret')), createObject('name', 'jwt-signing-key', 'value', parameters('jwtSigningKey'))), createArray()), if(variables('hasSqlPassword'), createArray(createObject('name', 'sql-password', 'value', parameters('sqlPassword'))), createArray()))]",
+            "sqlEnv": "[if(variables('hasSqlPassword'), createArray(createObject('name', 'SQL_PASSWORD', 'secretRef', 'sql-password')), createArray())]",
             "apikeyEnv": [
               {
                 "name": "MCP_API_KEY",
@@ -423,7 +451,7 @@
                         "cpu": "[json('0.25')]",
                         "memory": "0.5Gi"
                       },
-                      "env": "[concat(createArray(createObject('name', 'AUTH_MODE', 'value', parameters('authMode')), createObject('name', 'AZURE_CLIENT_ID', 'value', reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), '2023-01-31').clientId), createObject('name', 'AZURE_SUBSCRIPTION_IDS', 'value', parameters('subscriptionIds')), createObject('name', 'ALLOW_WRITE_ACTIONS', 'value', string(parameters('allowWriteActions'))), createObject('name', 'LOG_ANALYTICS_WORKSPACE_ID', 'value', parameters('logAnalyticsWorkspaceId'))), if(variables('isEntra'), variables('entraEnv'), variables('apikeyEnv')))]",
+                      "env": "[concat(createArray(createObject('name', 'AUTH_MODE', 'value', parameters('authMode')), createObject('name', 'AZURE_CLIENT_ID', 'value', reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), '2023-01-31').clientId), createObject('name', 'AZURE_SUBSCRIPTION_IDS', 'value', parameters('subscriptionIds')), createObject('name', 'ALLOW_WRITE_ACTIONS', 'value', string(parameters('allowWriteActions'))), createObject('name', 'LOG_ANALYTICS_WORKSPACE_ID', 'value', parameters('logAnalyticsWorkspaceId')), createObject('name', 'SQL_TARGETS', 'value', parameters('sqlTargets'))), if(variables('isEntra'), variables('entraEnv'), variables('apikeyEnv')), variables('sqlEnv'))]",
                       "probes": [
                         {
                           "type": "Liveness",

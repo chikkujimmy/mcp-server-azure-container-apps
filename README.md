@@ -24,7 +24,7 @@ flowchart LR
 
 ## Contents
 
-- [Tools](#tools)
+- [Tools](#tools) · [Microsoft SQL tools (optional)](#microsoft-sql-tools-optional)
 - [Quick deploy](#quick-deploy)
 - [Subscriptions and RBAC](#subscriptions-and-rbac)
 - [Authentication](#authentication)
@@ -55,6 +55,27 @@ flowchart LR
 `vm_power_action` (start / stop / deallocate / restart), `restart_web_app`, `scale_container_app` (min/max replicas),
 `set_tags`, `remove_tags`, `resource_action` (POST an allow-listed action such as `restart` on any resource).
 
+### Microsoft SQL tools (optional)
+
+Set `SQL_TARGETS` and nine more **read-only** tools appear for troubleshooting **Azure SQL Database, Azure SQL Managed Instance and
+SQL Server on a VM** - every tool takes a target name:
+
+| Tool | What it does |
+|---|---|
+| `list_sql_targets` | configured targets (and, on request, each one's detected engine) |
+| `sql_server_info` | engine type, version, edition, Query Store state, permissions the user has |
+| `sql_top_queries` | Query Store top queries by CPU / duration / reads over a time window |
+| `sql_active_sessions` | long-running and blocked requests, blocking chains, head blockers |
+| `sql_wait_stats` | what the engine is waiting on |
+| `sql_database_size` | files, used / free space, log usage, largest tables |
+| `sql_index_health` | missing indexes and fragmentation (cheap, limited sampling) |
+| `sql_agent_job_failures` | failed SQL Agent jobs (Managed Instance / VM; a clear message on Azure SQL Database) |
+| `sql_run_query` | one `SELECT` with a row cap, timeout and a strict read-only validator |
+
+Authentication is the Container App's managed identity (Entra token), with a SQL-login fallback for older SQL VMs; connections always use TLS.
+Setup, permissions, networking and the support matrix: **[docs/sql.md](docs/sql.md)**. A step-by-step test on a cheap serverless
+database: **[docs/trial-run.md](docs/trial-run.md)**. Example: `SQL_TARGETS=sales=myserver.database.windows.net/SalesDb`.
+
 ## Quick deploy
 
 All three options use the prebuilt public image `ghcr.io/chikkujimmy/mcp-server-azure-container-apps`.
@@ -74,6 +95,8 @@ environment (Consumption, scale to zero) and the app with public HTTPS ingress, 
 4. For Claude, switch to Entra ID: create the app registration ([docs/entra-app.md](docs/entra-app.md)), then
    redeploy the same template with **Auth Mode = entra**, the **Entra Client Id** and **Entra Client Secret**
    (and ideally **Allowed Users**). The template then also creates a small storage account that keeps sign-ins across restarts.
+
+Optional parameters: **Sql Targets** (and **Sql Password** for SQL-login targets) turn on the [SQL tools](docs/sql.md); **Allow Write Actions**, **Subscription Ids** and **Log Analytics Workspace Id** are described in the template.
 
 Template source: [`infra/main.bicep`](infra/main.bicep) (compiled to [`infra/azuredeploy.json`](infra/azuredeploy.json)).
 
@@ -98,6 +121,7 @@ Secrets are kept in `~/.azure-mcp/<prefix>.secrets` (mode 600), never printed. U
 | `--allow-writes` | register the write tools |
 | `--allowed-users <list>` | who may sign in (emails / object IDs) |
 | `--auth apikey` | API-key mode instead of Entra |
+| `--sql-targets <list>` | enable the optional SQL tools, e.g. `"sales=myserver.database.windows.net/SalesDb"` ([docs/sql.md](docs/sql.md)) |
 | `--min-replicas 1` | keep one replica warm (no cold starts, costs more) |
 
 Run `bash deploy/cloudshell-deploy.sh --help` for all options. Re-run it any time to change settings.
@@ -192,6 +216,8 @@ Claude Code: `claude mcp add --transport http azure https://<your-app-url>/mcp` 
 - *What does Azure Advisor recommend for cost?*
 - *Is anything in my subscription unhealthy right now?*
 - *Find every resource without an `owner` tag.*
+- *(SQL tools)* *What are the five slowest queries on the sales database in the last 24 hours?* · *Is anything blocked right now?* ·
+  *How big is the database and which tables are largest?* · *How many rows are in Customers?*
 - *Restart container app Y.* (write actions on - Claude asks you to confirm first)
 - *Scale container app Y to 0-2 replicas and tag it `env=demo`.* (write actions on)
 
@@ -225,6 +251,9 @@ Off by default. Turn them on with `ALLOW_WRITE_ACTIONS=true` (template parameter
 | `ALLOW_WRITE_ACTIONS` | `false` | register the write tools |
 | `WRITE_ACTION_ALLOWLIST` | `start,stop,restart` | actions `resource_action` may POST |
 | `LOG_ANALYTICS_WORKSPACE_ID` | | enables `log_analytics_query` |
+| `SQL_TARGETS` | | enables the optional [SQL tools](docs/sql.md): `name=host[:port]/database[?auth=sql,user=...]` entries separated by `;`, or JSON |
+| `SQL_PASSWORD` | | password for SQL-authentication targets (store as a secret; the variable name can be changed per target) |
+| `SQL_MAX_ROWS` / `SQL_QUERY_TIMEOUT` | `500` / `30` | row cap and timeout (seconds) for `sql_run_query` |
 | `MAX_ROWS` | `200` | row cap for list-style results |
 | `DISABLED_TOOL_MODULES` | | comma-separated tool modules to skip (e.g. `insights`) |
 | `LOG_LEVEL` | `INFO` | |
@@ -238,6 +267,8 @@ Off by default. Turn them on with `ALLOW_WRITE_ACTIONS=true` (template parameter
 - **Read-only by default**, `confirm=true` and an action allow-list for writes, JSON audit log for every write.
 - **Resource IDs are validated** (format, no path tricks, allowed subscriptions) before any Azure call; errors are
   returned as short messages without stack traces.
+- **SQL tools** (if enabled) are read-only; query results are sent to the AI assistant, so connect only data you're comfortable sharing and
+  grant the database user read-only permissions ([docs/sql.md](docs/sql.md#6-safety-model)).
 - **Prompt injection:** resource names, tags and log lines are data from your environment and can contain text aimed at
   the model. Keep writes off unless you need them, and read the confirmation prompts.
 - Rotate the Entra client secret before it expires; rotate the API key by updating the secret and restarting the revision.
@@ -290,6 +321,10 @@ Tests (Azure is mocked; no subscription needed):
 pip install -r server/requirements.txt -r requirements-dev.txt
 pytest -q
 ```
+
+The SQL tools additionally need `pyodbc` and Microsoft's ODBC Driver 18 locally ([docs/sql.md](docs/sql.md#local-development-and-testing)); the container image already has them.
+
+Lint: `ruff check .`
 
 Build the image yourself: `docker build -t azure-mcp .` - or let the GitHub Actions workflow publish it to GHCR on every push to `main` and on `v*` tags.
 

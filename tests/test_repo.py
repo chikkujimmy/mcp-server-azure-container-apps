@@ -56,6 +56,7 @@ def test_template_defaults_are_safe():
     assert p["authMode"]["allowedValues"] == ["apikey", "entra"]  # never "none"
     assert p["apiKey"]["type"] == "securestring" and p["entraClientSecret"]["type"] == "securestring"
     assert p["image"]["defaultValue"].startswith("ghcr.io/")
+    assert p["sqlTargets"]["defaultValue"] == "" and p["sqlPassword"]["type"] == "securestring"
 
 
 def test_no_windows_only_scripts():
@@ -75,8 +76,9 @@ def test_cloudshell_script_dry_run_with_fake_az(tmp_path):
     shutil.copy(ROOT / "tests/fake_az.sh", bindir / "az")
     (bindir / "az").chmod(0o755)
     env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(tmp_path / "home"),
-           "FAKE_AZ_DIR": str(tmp_path)}
-    p = subprocess.run(["bash", str(ROOT / "deploy/cloudshell-deploy.sh"), "--auth", "entra"],
+           "FAKE_AZ_DIR": str(tmp_path), "SQL_PASSWORD": "sql-pw-for-test-9f3"}
+    p = subprocess.run(["bash", str(ROOT / "deploy/cloudshell-deploy.sh"), "--auth", "entra",
+                        "--sql-targets", "sales=srv.database.windows.net/Db"],
                        env=env, capture_output=True, text=True, timeout=60)
     assert p.returncode == 0, p.stderr
     calls = (tmp_path / "calls.log").read_text()
@@ -84,8 +86,10 @@ def test_cloudshell_script_dry_run_with_fake_az(tmp_path):
     assert "requestedAccessTokenVersion" in calls and "mcp.access" in calls
     params = json.loads((tmp_path / "params-entra.json").read_text())["parameters"]
     assert params["entraClientId"]["value"] and params["allowedUsers"]["value"] == "me-oid"
+    assert params["sqlTargets"]["value"] == "sales=srv.database.windows.net/Db"
+    assert params["sqlPassword"]["value"] == "sql-pw-for-test-9f3"
     secrets = tmp_path / "home/.azure-mcp/azmcp.secrets"
     assert oct(secrets.stat().st_mode & 0o777) == "0o600"
-    for k in ("MCP_API_KEY", "JWT_SIGNING_KEY", "ENTRA_CLIENT_SECRET"):
+    for k in ("MCP_API_KEY", "JWT_SIGNING_KEY", "ENTRA_CLIENT_SECRET", "SQL_PASSWORD"):
         value = [ln for ln in secrets.read_text().splitlines() if ln.startswith(k + "=")][0].split("=", 1)[1]
         assert value and value not in p.stdout + p.stderr and value not in calls, f"{k} leaked"

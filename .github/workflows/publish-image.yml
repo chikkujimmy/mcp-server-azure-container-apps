@@ -25,6 +25,8 @@ jobs:
         run: pip install -r server/requirements.txt -r requirements-dev.txt
       - name: Install Bicep (for the template test)
         run: az bicep install
+      - name: Lint
+        run: ruff check .
       - name: Tests
         run: pytest -q
 

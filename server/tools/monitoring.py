@@ -12,7 +12,7 @@ _AGGS = {"average", "minimum", "maximum", "total", "count"}
 
 
 def _now() -> dt.datetime:
-    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    return dt.datetime.now(dt.UTC).replace(microsecond=0)
 
 
 def list_metric_definitions(resource_id: str) -> list[dict]:

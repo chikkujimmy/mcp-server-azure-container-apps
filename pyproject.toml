@@ -1,0 +1,10 @@
+[project]
+name = "mcp-server-azure-container-apps"
+version = "1.0.0"
+description = "A remote MCP server that lets Claude (or any MCP client) query and manage your Azure resources, deployed on Azure Container Apps."
+license = "MIT"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::UserWarning:key_value"]

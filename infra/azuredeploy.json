@@ -1,0 +1,527 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "16932348404963207770"
+    }
+  },
+  "parameters": {
+    "resourceGroupName": {
+      "type": "string",
+      "defaultValue": "rg-azure-mcp",
+      "metadata": {
+        "description": "Resource group to create (or reuse) for the MCP server."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[deployment().location]",
+      "metadata": {
+        "description": "Azure region for all resources."
+      }
+    },
+    "namePrefix": {
+      "type": "string",
+      "defaultValue": "azmcp",
+      "minLength": 3,
+      "maxLength": 12,
+      "metadata": {
+        "description": "Short prefix for resource names (letters and digits)."
+      }
+    },
+    "image": {
+      "type": "string",
+      "defaultValue": "ghcr.io/chikkujimmy/mcp-server-azure-container-apps:latest",
+      "metadata": {
+        "description": "Container image. The public prebuilt image needs no registry credentials."
+      }
+    },
+    "authMode": {
+      "type": "string",
+      "defaultValue": "apikey",
+      "allowedValues": [
+        "apikey",
+        "entra"
+      ],
+      "metadata": {
+        "description": "apikey = bearer token (quickest to start). entra = Microsoft Entra ID sign-in (recommended; needs the app registration from docs/entra-app.md)."
+      }
+    },
+    "apiKey": {
+      "type": "securestring",
+      "defaultValue": "[format('{0}{1}', newGuid(), newGuid())]",
+      "metadata": {
+        "description": "API key for AUTH_MODE=apikey (32+ characters). Leave the default to generate one; read it later under Container App > Settings > Secrets > mcp-api-key."
+      }
+    },
+    "entraTenantId": {
+      "type": "string",
+      "defaultValue": "[tenant().tenantId]",
+      "metadata": {
+        "description": "Entra tenant ID (AUTH_MODE=entra). Defaults to the tenant you are deploying in."
+      }
+    },
+    "entraClientId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Application (client) ID of the Entra app registration (AUTH_MODE=entra)."
+      }
+    },
+    "entraClientSecret": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Client secret of the Entra app registration (AUTH_MODE=entra)."
+      }
+    },
+    "jwtSigningKey": {
+      "type": "securestring",
+      "defaultValue": "[format('{0}{1}', newGuid(), newGuid())]",
+      "metadata": {
+        "description": "Key that signs the tokens the server issues to MCP clients (AUTH_MODE=entra). Keep the same value across redeployments or users must reconnect."
+      }
+    },
+    "allowedUsers": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Comma-separated user names / emails / object IDs allowed to use the server (AUTH_MODE=entra). Empty = anyone your Entra app lets sign in."
+      }
+    },
+    "subscriptionIds": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Comma-separated subscription IDs the server may touch. Empty = every subscription the managed identity can see."
+      }
+    },
+    "assignReaderOnSubscription": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Give the managed identity the Reader role on THIS subscription (needs Owner or User Access Administrator). Set false to assign roles yourself."
+      }
+    },
+    "allowWriteActions": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Register write tools (start/stop/restart, scale, tags...). They still need confirm=true and an RBAC role that allows the action."
+      }
+    },
+    "logAnalyticsWorkspaceId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional Log Analytics workspace ID (GUID) to enable the log_analytics_query tool."
+      }
+    },
+    "minReplicas": {
+      "type": "int",
+      "defaultValue": 0,
+      "minValue": 0,
+      "maxValue": 1,
+      "metadata": {
+        "description": "0 = scale to zero when idle (cheapest, ~10-20 s cold start). 1 = always warm."
+      }
+    },
+    "maxReplicas": {
+      "type": "int",
+      "defaultValue": 1,
+      "minValue": 1,
+      "maxValue": 5
+    }
+  },
+  "variables": {
+    "readerRoleId": "acdd72a7-3385-48ef-bd42-f606fba81ae7"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Resources/resourceGroups",
+      "apiVersion": "2024-03-01",
+      "name": "[parameters('resourceGroupName')]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "condition": "[parameters('assignReaderOnSubscription')]",
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[guid(subscription().id, parameters('resourceGroupName'), parameters('namePrefix'), variables('readerRoleId'))]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('readerRoleId'))]",
+        "principalId": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'azure-mcp-app'), '2025-04-01').outputs.principalId.value]",
+        "principalType": "ServicePrincipal"
+      },
+      "dependsOn": [
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'azure-mcp-app')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "azure-mcp-app",
+      "resourceGroup": "[parameters('resourceGroupName')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "namePrefix": {
+            "value": "[parameters('namePrefix')]"
+          },
+          "image": {
+            "value": "[parameters('image')]"
+          },
+          "authMode": {
+            "value": "[parameters('authMode')]"
+          },
+          "apiKey": {
+            "value": "[parameters('apiKey')]"
+          },
+          "entraTenantId": {
+            "value": "[parameters('entraTenantId')]"
+          },
+          "entraClientId": {
+            "value": "[parameters('entraClientId')]"
+          },
+          "entraClientSecret": {
+            "value": "[parameters('entraClientSecret')]"
+          },
+          "jwtSigningKey": {
+            "value": "[parameters('jwtSigningKey')]"
+          },
+          "allowedUsers": {
+            "value": "[parameters('allowedUsers')]"
+          },
+          "subscriptionIds": {
+            "value": "[parameters('subscriptionIds')]"
+          },
+          "allowWriteActions": {
+            "value": "[parameters('allowWriteActions')]"
+          },
+          "logAnalyticsWorkspaceId": {
+            "value": "[parameters('logAnalyticsWorkspaceId')]"
+          },
+          "minReplicas": {
+            "value": "[parameters('minReplicas')]"
+          },
+          "maxReplicas": {
+            "value": "[parameters('maxReplicas')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "9936441038666000790"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string"
+            },
+            "namePrefix": {
+              "type": "string"
+            },
+            "image": {
+              "type": "string"
+            },
+            "authMode": {
+              "type": "string"
+            },
+            "apiKey": {
+              "type": "securestring"
+            },
+            "entraTenantId": {
+              "type": "string"
+            },
+            "entraClientId": {
+              "type": "string"
+            },
+            "entraClientSecret": {
+              "type": "securestring"
+            },
+            "jwtSigningKey": {
+              "type": "securestring"
+            },
+            "allowedUsers": {
+              "type": "string"
+            },
+            "subscriptionIds": {
+              "type": "string"
+            },
+            "allowWriteActions": {
+              "type": "bool"
+            },
+            "logAnalyticsWorkspaceId": {
+              "type": "string"
+            },
+            "minReplicas": {
+              "type": "int"
+            },
+            "maxReplicas": {
+              "type": "int"
+            }
+          },
+          "variables": {
+            "suffix": "[uniqueString(resourceGroup().id, parameters('namePrefix'))]",
+            "appName": "[toLower(format('{0}-mcp', parameters('namePrefix')))]",
+            "isEntra": "[equals(parameters('authMode'), 'entra')]",
+            "storageName": "[toLower(take(format('{0}st{1}', replace(parameters('namePrefix'), '-', ''), variables('suffix')), 24))]",
+            "tableContributorRoleId": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3",
+            "secrets": "[concat(if(variables('isEntra'), createArray(), createArray(createObject('name', 'mcp-api-key', 'value', parameters('apiKey')))), if(variables('isEntra'), createArray(createObject('name', 'entra-client-secret', 'value', parameters('entraClientSecret')), createObject('name', 'jwt-signing-key', 'value', parameters('jwtSigningKey'))), createArray()))]",
+            "apikeyEnv": [
+              {
+                "name": "MCP_API_KEY",
+                "secretRef": "mcp-api-key"
+              }
+            ],
+            "entraEnv": [
+              {
+                "name": "ENTRA_TENANT_ID",
+                "value": "[parameters('entraTenantId')]"
+              },
+              {
+                "name": "ENTRA_CLIENT_ID",
+                "value": "[parameters('entraClientId')]"
+              },
+              {
+                "name": "ENTRA_CLIENT_SECRET",
+                "secretRef": "entra-client-secret"
+              },
+              {
+                "name": "JWT_SIGNING_KEY",
+                "secretRef": "jwt-signing-key"
+              },
+              {
+                "name": "ALLOWED_USERS",
+                "value": "[parameters('allowedUsers')]"
+              },
+              {
+                "name": "OAUTH_STATE_STORAGE_ACCOUNT",
+                "value": "[variables('storageName')]"
+              }
+            ]
+          },
+          "resources": [
+            {
+              "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+              "apiVersion": "2023-01-31",
+              "name": "[format('{0}-mcp-identity', parameters('namePrefix'))]",
+              "location": "[parameters('location')]"
+            },
+            {
+              "type": "Microsoft.OperationalInsights/workspaces",
+              "apiVersion": "2023-09-01",
+              "name": "[format('{0}-logs-{1}', parameters('namePrefix'), variables('suffix'))]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "sku": {
+                  "name": "PerGB2018"
+                },
+                "retentionInDays": 30
+              }
+            },
+            {
+              "type": "Microsoft.App/managedEnvironments",
+              "apiVersion": "2024-03-01",
+              "name": "[format('{0}-env', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "appLogsConfiguration": {
+                  "destination": "log-analytics",
+                  "logAnalyticsConfiguration": {
+                    "customerId": "[reference(resourceId('Microsoft.OperationalInsights/workspaces', format('{0}-logs-{1}', parameters('namePrefix'), variables('suffix'))), '2023-09-01').customerId]",
+                    "sharedKey": "[listKeys(resourceId('Microsoft.OperationalInsights/workspaces', format('{0}-logs-{1}', parameters('namePrefix'), variables('suffix'))), '2023-09-01').primarySharedKey]"
+                  }
+                },
+                "workloadProfiles": [
+                  {
+                    "name": "Consumption",
+                    "workloadProfileType": "Consumption"
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.OperationalInsights/workspaces', format('{0}-logs-{1}', parameters('namePrefix'), variables('suffix')))]"
+              ]
+            },
+            {
+              "condition": "[variables('isEntra')]",
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-05-01",
+              "name": "[variables('storageName')]",
+              "location": "[parameters('location')]",
+              "sku": {
+                "name": "Standard_LRS"
+              },
+              "kind": "StorageV2",
+              "properties": {
+                "minimumTlsVersion": "TLS1_2",
+                "allowBlobPublicAccess": false,
+                "allowSharedKeyAccess": false,
+                "supportsHttpsTrafficOnly": true
+              }
+            },
+            {
+              "condition": "[variables('isEntra')]",
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+              "name": "[guid(resourceGroup().id, variables('storageName'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), variables('tableContributorRoleId'))]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('tableContributorRoleId'))]",
+                "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), '2023-01-31').principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix')))]",
+                "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.App/containerApps",
+              "apiVersion": "2024-03-01",
+              "name": "[variables('appName')]",
+              "location": "[parameters('location')]",
+              "identity": {
+                "type": "UserAssigned",
+                "userAssignedIdentities": {
+                  "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))))]": {}
+                }
+              },
+              "properties": {
+                "environmentId": "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('namePrefix')))]",
+                "workloadProfileName": "Consumption",
+                "configuration": {
+                  "activeRevisionsMode": "Single",
+                  "ingress": {
+                    "external": true,
+                    "targetPort": 8000,
+                    "transport": "auto",
+                    "allowInsecure": false
+                  },
+                  "secrets": "[variables('secrets')]"
+                },
+                "template": {
+                  "containers": [
+                    {
+                      "name": "mcp",
+                      "image": "[parameters('image')]",
+                      "resources": {
+                        "cpu": "[json('0.25')]",
+                        "memory": "0.5Gi"
+                      },
+                      "env": "[concat(createArray(createObject('name', 'AUTH_MODE', 'value', parameters('authMode')), createObject('name', 'AZURE_CLIENT_ID', 'value', reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), '2023-01-31').clientId), createObject('name', 'AZURE_SUBSCRIPTION_IDS', 'value', parameters('subscriptionIds')), createObject('name', 'ALLOW_WRITE_ACTIONS', 'value', string(parameters('allowWriteActions'))), createObject('name', 'LOG_ANALYTICS_WORKSPACE_ID', 'value', parameters('logAnalyticsWorkspaceId'))), if(variables('isEntra'), variables('entraEnv'), variables('apikeyEnv')))]",
+                      "probes": [
+                        {
+                          "type": "Liveness",
+                          "httpGet": {
+                            "path": "/healthz",
+                            "port": 8000
+                          },
+                          "initialDelaySeconds": 5,
+                          "periodSeconds": 30
+                        },
+                        {
+                          "type": "Readiness",
+                          "httpGet": {
+                            "path": "/healthz",
+                            "port": 8000
+                          },
+                          "initialDelaySeconds": 2,
+                          "periodSeconds": 10
+                        }
+                      ]
+                    }
+                  ],
+                  "scale": {
+                    "minReplicas": "[parameters('minReplicas')]",
+                    "maxReplicas": "[parameters('maxReplicas')]",
+                    "rules": [
+                      {
+                        "name": "http",
+                        "http": {
+                          "metadata": {
+                            "concurrentRequests": "20"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('namePrefix')))]",
+                "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix')))]",
+                "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), 'Microsoft.Authorization/roleAssignments', guid(resourceGroup().id, variables('storageName'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), variables('tableContributorRoleId')))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "containerAppName": {
+              "type": "string",
+              "value": "[variables('appName')]"
+            },
+            "mcpUrl": {
+              "type": "string",
+              "value": "[format('https://{0}/mcp', reference(resourceId('Microsoft.App/containerApps', variables('appName')), '2024-03-01').configuration.ingress.fqdn)]"
+            },
+            "entraRedirectUri": {
+              "type": "string",
+              "value": "[format('https://{0}/auth/callback', reference(resourceId('Microsoft.App/containerApps', variables('appName')), '2024-03-01').configuration.ingress.fqdn)]"
+            },
+            "principalId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), '2023-01-31').principalId]"
+            },
+            "clientId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-mcp-identity', parameters('namePrefix'))), '2023-01-31').clientId]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', parameters('resourceGroupName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "resourceGroup": {
+      "type": "string",
+      "value": "[parameters('resourceGroupName')]"
+    },
+    "containerAppName": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'azure-mcp-app'), '2025-04-01').outputs.containerAppName.value]"
+    },
+    "mcpUrl": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'azure-mcp-app'), '2025-04-01').outputs.mcpUrl.value]"
+    },
+    "entraRedirectUri": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'azure-mcp-app'), '2025-04-01').outputs.entraRedirectUri.value]"
+    },
+    "managedIdentityPrincipalId": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'azure-mcp-app'), '2025-04-01').outputs.principalId.value]"
+    },
+    "managedIdentityClientId": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'azure-mcp-app'), '2025-04-01').outputs.clientId.value]"
+    }
+  }
+}
